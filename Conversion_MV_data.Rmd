@@ -52,10 +52,10 @@ clusterExport(hearts,varlist=F_names)
 ```{r}
 
 l_root<-"residuals_MV/"
-l_name<-c("Surge","Hs","U")
+#l_name<-c("Surge","Hs","U")
+l_name<-c("s_Op","hs_Op","u_Op")
 TE<-"residus"
 STD_donnees<-TRUE
-opt_Frech<-FALSE
 path <- paste0(getwd(),"/residuals_MV")
 newfolder <- "Conversion"
 try({
@@ -94,7 +94,6 @@ cols_<-c("data"="blue","simulations"="orange","confidence_band"="darkblue",
 #' @param lien_racine 
 #' @param list_names
 #' @param n.dens 
-#' @param opt_Frech 
 #' @param type_entree 
 #'
 #' @return
@@ -103,7 +102,7 @@ cols_<-c("data"="blue","simulations"="orange","confidence_band"="darkblue",
 #' @examples
 MarTransfo_TS_exts_Mixture<-function(type_donnees,hearts,lien_racine,
                                      list_names,n.dens,
-                                     opt_Frech,type_entree,
+                                     type_entree,
                                      Nb_Threshs,CPU_hearts){
   p_U<-list()
   l_Orig<-list()
@@ -117,17 +116,14 @@ MarTransfo_TS_exts_Mixture<-function(type_donnees,hearts,lien_racine,
     ### Add d to prevent contamination problems.
     lien_donnees<-paste0(lien_racine,name_variable,"_residuals_",
                          d,".csv")
-    if(type_entree=="clust"){
-      All<-read.csv(file=lien_donnees)
-      colnames(All)<-c(1:38)
-      Vrais_indices<-All[,38]
-      Data<-All[,c(1:37)]
-    }
-    else{
-      Data<-read.csv(file=lien_donnees)
-    }
+    # if(type_entree=="clust"){
+    #   All<-read.csv(file=lien_donnees)
+    #   colnames(All)<-c(1:38)
+    #   Vrais_indices<-All[,38]
+    #   Data<-All[,c(1:37)]
+    # }
+    Data<-read.csv(file=lien_donnees)
     l_Orig[[name_variable]]<-Data
-    
     ### Choice of threshold using metric
     #######
     ### Here, we focus on positive exceedances
@@ -141,10 +137,12 @@ MarTransfo_TS_exts_Mixture<-function(type_donnees,hearts,lien_racine,
     p_U_variable<-Choice_automatic_thresh_per_variable(df = Data_pos,
                     nb_threshs = Nb_Threshs,Qmin=0, 
                     Qmax = 0.95,hearts=CPU_hearts)
+    
     ### Obtain actual
     p_uOpt<-sapply(c(1:ncol(Data)),
               function(k){
                 pu_k<-p_U_variable[[k]][["p_u_opt"]]
+                
                 proba_posk<-Proba_pos[k]
                 proba_pop_pos<-proba_posk*pu_k
                 proba_pop_other<-(1-proba_posk)
@@ -164,13 +162,8 @@ MarTransfo_TS_exts_Mixture<-function(type_donnees,hearts,lien_racine,
     ### Unit Pareto
     Vtransf<-do.call(cbind.data.frame,PARETO)
     Vunif<-(1-(1/Vtransf))
-    if(opt_Frech==TRUE){
-      ### Frechet(1)
-      Vtransf<--1/log(Vunif)
-    }else{
-      ### GPD(sig=1,gam=1,u=0)
-      Vtransf<-(1/(1-Vunif))-1
-    }
+    ### GPD(sig=1,gam=1,u=0)
+    Vtransf<-(1/(1-Vunif))-1
    
     colnames(Vtransf)<-substr(colnames(Data),
                               start = 2,stop = 3)
@@ -225,7 +218,7 @@ Result_MV<-MarTransfo_TS_exts_Mixture(type_donnees = "hiver",
                    hearts = hearts,
                    lien_racine = l_root,
                    list_names = l_name,
-                   n.dens = 2^(14),opt_Frech = opt_Frech,
+                   n.dens = 2^(14),
                    type_entree = TE,
                    Nb_Threshs = NB_THRESH,
                    CPU_hearts = hearts)
@@ -242,22 +235,21 @@ K_all<-Result_MV$k_dens
 for(nameV in l_name){
   d<-length(l_name)
   PARAMS_GPD<-Result_MV$evt_theta[[nameV]]
-  Transf<-Transf_all[[nameV]]
-  write.csv(file = paste0(path_conversion,nameV,
-                          "_Mixt_transf_",d,
-                          ".csv"),
-            x =Transf,
-            row.names = FALSE)
 
   #### GPD
-  write.csv(file = paste0(path_conversion,nameV,"_GPD_params_",
-                          d,".csv"),
-            x = PARAMS_GPD,row.names = FALSE)
-  ### Kdens
-  K_fcg<-K_all[[nameV]]
-  write.csv(file = paste0(path_conversion,nameV,"_Kdens_estim_",
-                          d,".csv"),
-            x = K_fcg,row.names = FALSE)
+  saveRDS(object = list("GPD_params"=PARAMS_GPD,
+                        "hat_K"=K_all[[nameV]],
+                        "Transf"=Transf_all[[nameV]]),
+          file =paste0(path_conversion,nameV,"_Conversion_",
+                           d,".csv"))
+  # write.csv(file = paste0(path_conversion,nameV,"_GPD_params_",
+  #                         d,".csv"),
+  #           x = PARAMS_GPD,row.names = FALSE)
+  # ### Kdens
+  # K_fcg<-
+  # write.csv(file = paste0(path_conversion,nameV,"_Kdens_estim_",
+  #                         d,".csv"),
+  #           x = K_fcg,row.names = FALSE)
 }
 ```
 

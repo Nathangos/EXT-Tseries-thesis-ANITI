@@ -10,6 +10,7 @@ set.seed(133)
 require(corrplot)
 require(ggplot2)
 require(dplyr)
+require(lubridate)
 require(reshape2)
 require(FactoMineR)
 require(fda)
@@ -23,191 +24,208 @@ source("functions/fonctions.R")
 ```
 
 ```{r}
+load(file = "Data/cycle_ts_A1.RData")
+list_FCG<-list("hs"=hs.ts,"u"=u.ts,
+               "s"=s.ts)
+vector.name_variable<-c("hs_Op","u_Op",
+                   "s_Op")
+names(list_FCG)<-vector.name_variable
+J<-1
+for(names_fcg in names(list_FCG)){
+  data_j<-do.call("rbind",list_FCG[[names_fcg]])
+  S_NA<-rowSums(is.na(data_j))
+  indexes_non_j<-which(S_NA!=1)
+  if(J==1){
+    J<-J+1
+    indexes_non_NA<-indexes_non_j
+  }else{
+    indexes_non_NA<-intersect(indexes_non_NA,
+          indexes_non_j)
+  }
+}
+```
+
+
+```{r}
 F_names<-ls()
 nb_CPU_hearts<-detectCores()-4
 CPU_hearts<-makeCluster(nb_CPU_hearts)
 clusterExport(CPU_hearts,varlist=F_names)
-name_variable<-"Hs"
-df<-read.csv(file = paste0("Data/Data_",
-            name_variable,".csv"))[,c(2:39)]
-```
+for(name_variable in vector.name_variable){
+  
+  # df<-read.csv(file = paste0("Data/Data_",
+  #           name_variable,".csv"))
+  # df<-df[,c(2:39)]
+  
+  SELECT<-TRUE
+  step_delta<-3
 
-```{r}
-
-SELECT<-TRUE
-step_delta<-3
-```
-
-
-```{r}
-
-obs<-df[,c(1:37)]
-# ACF of the norm series ----------------------------------------------
-Svariable<-apply(obs,calcul_norm_L2,
-                    MARGIN=1)
-ACF_S<-acf(Svariable,lag=1000,plot = FALSE)
-PACF_S<-pacf(Svariable,lag=1000,plot = FALSE)
-plot(ACF_S,ylim=c(-1,1),main=bquote("ACF of N"[.(name_variable)]))
-plot(PACF_S,ylim=c(-1,1),main=bquote("PACF of N"[.(name_variable)]))
-
-# ACF at each time.  ---------------------------------------------------
-for (t in 1:1){
-  fnct_t<-function(coord,obs){
-    return(obs[coord])
+  #obs<-df[,c(1:37)]
+  obs<-do.call("rbind",
+        list_FCG[[name_variable]])[indexes_non_NA,]
+  Nber_times<-ncol(obs)
+  # ACF of the norm series ----------------------------------------------
+  Svariable<-apply(obs,calcul_norm_L2,
+                      MARGIN=1)
+  ACF_S<-acf(Svariable,lag=1000,plot = FALSE)
+  PACF_S<-pacf(Svariable,lag=1000,plot = FALSE)
+  plot(ACF_S,ylim=c(-1,1),main=bquote("ACF of N"[.(name_variable)]))
+  plot(PACF_S,ylim=c(-1,1),main=bquote("PACF of N"[.(name_variable)]))
+  
+  # ACF at each time.  ---------------------------------------------------
+  for (t in 1:1){
+    fnct_t<-function(coord,obs){
+      return(obs[coord])
+    }
+    variable_t<-obs[,t]
+    ACF_t<-acf(variable_t,lag=400,plot = FALSE)
+    PACF_t<-pacf(variable_t,lag=400,plot = FALSE)
+    vecty<-(30:length(variable_t)/2)
+    plot(ACF_t,ylim=c(-1,1),main="",cex.lab=1.5)
+    plot(PACF_t,ylim=c(-1,1),main="",cex.lab=1.5)
   }
-  variable_t<-obs[,t]
-  ACF_t<-acf(variable_t,lag=400,plot = FALSE)
-  PACF_t<-pacf(variable_t,lag=400,plot = FALSE)
-  vecty<-(30:length(variable_t)/2)
-  plot(ACF_t,ylim=c(-1,1),main="",cex.lab=1.5)
-  plot(PACF_t,ylim=c(-1,1),main="",cex.lab=1.5)
-}
-```
-```{r}
-# Date tidal peak --------------------------------------------------
-date_compar<-df$Date
-colonne<-as.numeric(substr(date_compar,4,5))
-vector_winter<-c(1:3,9:12)
-Indexes_other<-which(!colonne%in%vector_winter)
-Indexes_winter<-which(colonne%in%vector_winter)
-date_compar_winter<-date_compar[Indexes_winter]
-obs_winter<-obs[Indexes_winter,]
-L_winter<-nrow(obs_winter)
-#ACF obtained
-variable_winter1<-obs_winter[,1]
-ACF_t<-acf(variable_winter1,lag=1000,plot = FALSE)
-plot(ACF_t,ylim=c(-1,1),main=paste("ACF of",name_variable,"at t=1 (winter)"))
-
-obs_other<-obs[Indexes_other,]
-```
-
-```{r}
-# Linear regression -----------------------------------------------------
-vector_reg_lin<-c()
-vector_r<-c()
-vector_signf<-c()
-vector_beta_chap<-c()
-vector_r_J<-c()
-for (col in c(1:37)){
-  # Winter ---------
-  variable<-obs_winter[,col]
-  L<-length(variable)
-  vector_time_milieu<-c(1:L)
-  reg<-lm(variable~vector_time_milieu)
-  objet<-coef(summary(reg))
-  Constante<-as.numeric(predict(object = reg,newdata=data.frame(vector_time_milieu=0)))
-  predictions_RL_winter<-as.numeric(reg$fitted.values)
-  Residuals<-variable-predictions_RL_winter+Constante
-  vector_r<-c(vector_r,Residuals)
-  vector_reg_lin<-c(vector_reg_lin,predictions_RL_winter)
-  p_value_signf<-objet[2,4]
-  vector_beta_chap<-c(vector_beta_chap,objet[2,1])
-  vector_signf<-c(vector_signf,p_value_signf)
-}
-df_coeff<-cbind.data.frame(vector_beta_chap)
-colnames(df_coeff)<-c(paste("Linear coefficient of",name_variable,"(winter)"))
-```
-
-```{r}
-df_signf<-cbind.data.frame(vector_signf)
-colnames(df_signf)<-c(paste("p_value of ",name_variable,"(winter)"))
-Residuals_winter<-matrix(vector_r,nrow=L_winter)
-matrix_tendance<-matrix(vector_reg_lin,nrow=L_winter)
-fin<-ncol(Residuals_winter)+2
-for (t in 1){
-  variable_t<-obs[,t]
-  ACF_t<-acf(variable_t,lag=1000,plot = FALSE)
-  PACF_t<-pacf(variable_t,lag=1000,plot = FALSE)
-  vecty<-(30:length(variable_t)/2)
-  if(name_variable=="Surcote"){
-    plot(ACF_t,ylim=c(-1,1),main="")
-    plot(PACF_t,ylim=c(-1,1),main="")
-
+    
+    
+  # Date tidal peak --------------------------------------------------
+  #colonne<-as.numeric(substr(date_compar,4,5))
+  #date_compar<-df$Date
+  date_compar<-date
+  colonne<-lubridate::month(date_compar)
+  vector_winter<-c(1:3,9:12)
+  Indexes_other<-which(!colonne%in%vector_winter)
+  Indexes_winter<-which(colonne%in%vector_winter)
+  date_compar_winter<-date_compar[Indexes_winter]
+  obs_winter<-obs[Indexes_winter,]
+  L_winter<-nrow(obs_winter)
+  #ACF obtained
+  variable_winter1<-obs_winter[,1]
+  ACF_t<-acf(variable_winter1,lag=1000,plot = FALSE)
+  plot(ACF_t,ylim=c(-1,1),main=paste("ACF of",name_variable,"at t=1 (winter)"))
+  
+  obs_other<-obs[Indexes_other,]
+  
+    # Linear regression #-----------------------------------------------------
+  vector_reg_lin<-c()
+  vector_r<-c()
+  vector_signf<-c()
+  vector_beta_chap<-c()
+  vector_r_J<-c()
+  for (col in c(1:Nber_times)){
+    # Winter ---------
+    variable<-obs_winter[,col]
+    L<-length(variable)
+    vector_time_milieu<-c(1:L)
+    reg<-lm(variable~vector_time_milieu)
+    objet<-coef(summary(reg))
+    Constante<-as.numeric(predict(object = reg,newdata=data.frame(vector_time_milieu=0)))
+    predictions_RL_winter<-as.numeric(reg$fitted.values)
+    Residuals<-variable-predictions_RL_winter+Constante
+    vector_r<-c(vector_r,Residuals)
+    vector_reg_lin<-c(vector_reg_lin,predictions_RL_winter)
+    p_value_signf<-objet[2,4]
+    vector_beta_chap<-c(vector_beta_chap,objet[2,1])
+    vector_signf<-c(vector_signf,p_value_signf)
   }
-  else{
-    plot(ACF_t,ylim=c(-1,1),main=paste("ACF of",name_variable,"at t=",t," (whole data)"))
-    plot(PACF_t,ylim=c(-1,1),main=paste("PACF of",name_variable,"at t=",t," (whole data)"))
+  df_coeff<-cbind.data.frame(vector_beta_chap)
+  colnames(df_coeff)<-c(paste("Linear coefficient of",name_variable,"(winter)"))
+  
+  df_signf<-cbind.data.frame(vector_signf)
+  colnames(df_signf)<-c(paste("p_value of ",name_variable,"(winter)"))
+  Residuals_winter<-matrix(vector_r,nrow=L_winter)
+  matrix_tendance<-matrix(vector_reg_lin,nrow=L_winter)
+  fin<-ncol(Residuals_winter)+2
+  for (t in 1){
+    variable_t<-obs[,t]
+    ACF_t<-acf(variable_t,lag=1000,plot = FALSE)
+    PACF_t<-pacf(variable_t,lag=1000,plot = FALSE)
+    vecty<-(30:length(variable_t)/2)
+    if(name_variable=="Surcote"){
+      plot(ACF_t,ylim=c(-1,1),main="")
+      plot(PACF_t,ylim=c(-1,1),main="")
+  
+    }
+    else{
+      plot(ACF_t,ylim=c(-1,1),main=paste("ACF of",name_variable,"at t=",t," (whole data)"))
+      plot(PACF_t,ylim=c(-1,1),main=paste("PACF of",name_variable,"at t=",t," (whole data)"))
+      
+    }
+    # Winter -----------------------------------------------------------------
+    variable_t<-Residuals_winter[,t]
+    ACF_t<-acf(variable_t,lag=1000,plot = FALSE)
+    PACF_t<-pacf(variable_t,lag=1000,plot = FALSE)
+    vecty<-(30:length(variable_t)/2)
+    plot(ACF_t,ylim=c(-1,1),main=paste("ACF of",name_variable," detrended at t=",t," (winter)"))
+    plot(PACF_t,ylim=c(-1,1),main=paste("PACF of",name_variable,"detrended at t=",t," (winter)"))
     
   }
-  # Winter -----------------------------------------------------------------
-  variable_t<-Residuals_winter[,t]
-  ACF_t<-acf(variable_t,lag=1000,plot = FALSE)
-  PACF_t<-pacf(variable_t,lag=1000,plot = FALSE)
-  vecty<-(30:length(variable_t)/2)
-  plot(ACF_t,ylim=c(-1,1),main=paste("ACF of",name_variable," detrended at t=",t," (winter)"))
-  plot(PACF_t,ylim=c(-1,1),main=paste("PACF of",name_variable,"detrended at t=",t," (winter)"))
+    # Take one observation out of  #-------------------------------------------------------
+  Index_taken_winter<-seq.int(from = 1,to = L_winter,by = step_delta)
+  vect_matin_soir<-rep(c("(morning)","(evening)"),length(date_compar_winter)/2)
+  date_compar_winter_MSOIR<-paste(date_compar_winter,vect_matin_soir)
+  date_compar_final<-date_compar_winter_MSOIR[Index_taken_winter]
+  Residuals_detrend_winter<-Residuals_winter[Index_taken_winter,]
+  Mat<-matrix_tendance[Index_taken_winter,]
+  NL2<-apply(Residuals_detrend_winter,MARGIN = 1,FUN = calcul_norm_L2)
+  write.csv(file = "data_detrend_Winter/dates.csv",
+            x= date_compar_final)
   
+  
+  # ACF post selection --------------------------------------------------------
+  ACF_S<-acf(NL2,lag=1000,plot = FALSE)
+  PACF_S<-pacf(NL2,lag=1000,plot = FALSE)
+  plot(ACF_S,ylim=c(-1,1),main=bquote("ACF après transformation de N"[.(name_variable)]))
+  ACF_Residuals<-acf(Residuals_detrend_winter[,1],lag=1000,plot = FALSE)
+  PACF_Residuals<-pacf(Residuals_detrend_winter[,1],lag=1000,plot = FALSE)
+  plot(ACF_Residuals,ylim=c(-1,1),main=paste("ACF of",name_variable," detrended at t=",t," (winter), one out of",step_delta))
+  plot(PACF_Residuals,ylim=c(-1,1),main=paste("PACF of",name_variable," detrended at t=",t," (winter), one out of",step_delta))
+  
+  
+    
+  # Presentation result ---------------------------------------------------
+  
+  # (1) Stat desc ---------------------------------------------------------------
+  mu_t<-colMeans(Residuals_detrend_winter)
+  sigma_t<-apply(X = Residuals_detrend_winter,MARGIN = 2,FUN = sd)
+  df_stat_desc<-cbind.data.frame(mu_t,sigma_t)
+  colnames(df_stat_desc)<-c("Mean","Std")
+  df_stat_desc<-melt(t(df_stat_desc))
+  colnames(df_stat_desc)<-c("Statistic","time","value")
+  TitleSD<-paste0("Statistics for ",name_variable, " in winter")
+  STATdesc<-ggplot(data = df_stat_desc,aes(x=time,y=value,col=Statistic,group=interaction(Statistic)))+
+    geom_line()+
+    geom_point()+
+    ggtitle(TitleSD)
+  print(STATdesc)
+  
+  B<-melt(t(Residuals_detrend_winter))
+  colnames(B)<-c("time","Individual","Measure")
+  B$time<-as.factor(B$time)
+  Title<-paste0("Density at each time for ",name_variable, " in winter")
+  PV<-ggplot2::ggplot(data = B,aes(time,Measure,fill=time))+
+    geom_violin()+
+    geom_boxplot(width=0.2)+
+    guides(fill = "none")+
+    ggtitle(Title)+
+    ylab("Density")
+  print(PV)  
+  plot(colMeans(obs_winter),main=paste0("Mean function for ",name_variable," en winter"))
+  plot(colMeans(Residuals_detrend_winter),main=paste0("Mean funtion for the residuals of ",name_variable," in winter"))
+  
+  ## Export of residuals
+  write.csv(x = Residuals_detrend_winter,
+            file =paste0("data_detrend_Winter/",name_variable,
+                         "_detrend.csv"),
+            row.names = FALSE)
+  write.csv(x=Mat,file=paste0("data_detrend_Winter/RL_",name_variable
+                              ,".csv"),
+            row.names = FALSE)
+
 }
 
-```
 
-```{r}
-# Take one observation out of ... -------------------------------------------------------
-Index_taken_winter<-seq.int(from = 1,to = L_winter,by = step_delta)
-vect_matin_soir<-rep(c("(morning)","(evening)"),length(date_compar_winter)/2)
-date_compar_winter_MSOIR<-paste(date_compar_winter,vect_matin_soir)
-date_compar_final<-date_compar_winter_MSOIR[Index_taken_winter]
-Residuals_detrend_winter<-Residuals_winter[Index_taken_winter,]
-Mat<-matrix_tendance[Index_taken_winter,]
-NL2<-apply(Residuals_detrend_winter,MARGIN = 1,FUN = calcul_norm_L2)
-write.csv(file = "data_detrend_Winter/dates.csv",
-          x= date_compar_final)
-```
-
-```{r}
-
-# ACF post selection --------------------------------------------------------
-ACF_S<-acf(NL2,lag=1000,plot = FALSE)
-PACF_S<-pacf(NL2,lag=1000,plot = FALSE)
-plot(ACF_S,ylim=c(-1,1),main=bquote("ACF après transformation de N"[.(name_variable)]))
-ACF_Residuals<-acf(Residuals_detrend_winter[,1],lag=1000,plot = FALSE)
-PACF_Residuals<-pacf(Residuals_detrend_winter[,1],lag=1000,plot = FALSE)
-plot(ACF_Residuals,ylim=c(-1,1),main=paste("ACF of",name_variable," detrended at t=",t," (winter), one out of",step_delta))
-plot(PACF_Residuals,ylim=c(-1,1),main=paste("PACF of",name_variable," detrended at t=",t," (winter), one out of",step_delta))
 ```
 
 
-```{r}
-
-# Presentation result ---------------------------------------------------
-
-# (1) Stat desc ---------------------------------------------------------------
-mu_t<-colMeans(Residuals_detrend_winter)
-sigma_t<-apply(X = Residuals_detrend_winter,MARGIN = 2,FUN = sd)
-df_stat_desc<-cbind.data.frame(mu_t,sigma_t)
-colnames(df_stat_desc)<-c("Mean","Std")
-df_stat_desc<-melt(t(df_stat_desc))
-colnames(df_stat_desc)<-c("Statistic","time","value")
-TitleSD<-paste0("Statistics for ",name_variable, " in winter")
-STATdesc<-ggplot(data = df_stat_desc,aes(x=time,y=value,col=Statistic,group=interaction(Statistic)))+
-  geom_line()+
-  geom_point()+
-  ggtitle(TitleSD)
-print(STATdesc)
-```
-
-```{r}
-B<-melt(t(Residuals_detrend_winter))
-colnames(B)<-c("time","Individual","Measure")
-B$time<-as.factor(B$time)
-Title<-paste0("Density at each time for ",name_variable, " in winter")
-PV<-ggplot2::ggplot(data = B,aes(time,Measure,fill=time))+
-  geom_violin()+
-  geom_boxplot(width=0.2)+
-  guides(fill = "none")+
-  ggtitle(Title)+
-  ylab("Density")
-print(PV)  
-plot(colMeans(obs_winter),main=paste0("Mean function for ",name_variable," en winter"))
-plot(colMeans(Residuals_detrend_winter),main=paste0("Mean funtion for the residuals of ",name_variable," in winter"))
-```
-
-## Export of residuals
-```{r}
-write.csv(x = Residuals_detrend_winter,
-          file =paste0("data_detrend_Winter/",name_variable,"_detrend.csv"))
-write.csv(x=Mat,file=paste0("data_detrend_Winter/RL_",name_variable,".csv"))
-```
 
 ```{r}
 # End of the detrending.

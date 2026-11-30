@@ -1560,11 +1560,11 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
             apply(X = Z_varj,MARGIN = 1,
                     FUN = calcul_norm_L2))
 
-      indicatrice_pos<-which(apply(X=Z_varj,
+      indicator_pos<-which(apply(X=Z_varj,
                                FUN=fonction_trajectoire_positive,
                                MARGIN = 1)==TRUE)
-      Zsub<-Z_varj[indicatrice_pos,]
-      Unif<-apply(Z_varj[indicatrice_pos,],
+      Zsub<-Z_varj[indicator_pos,]
+      Unif<-apply(Z_varj[indicator_pos,],
                   MARGIN=2,FUN = evd::pgpd,loc=0,
                       scale=Shape_evd, shape=Shape_evd)
       PTO<-(1-Unif)^(-1)
@@ -1573,17 +1573,17 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
       #### select the simulated multivariate time series above
       #### the threshold of the GPD threshold
       
-      indicatrice_pos2<-which(apply(X=(PTO-seuil_marg),
+      indicator_pos2<-which(apply(X=(PTO-seuil_marg),
                 FUN=fonction_trajectoire_positive,
                 MARGIN = 1)==TRUE)
-      indicatrice_pos<-indicatrice_pos[indicatrice_pos2]
+      indicator_pos<-indicator_pos[indicator_pos2]
       if(k==1){
         ### initialisation
-        list_ind_pos[[k]]<-indicatrice_pos
+        list_ind_pos[[k]]<-indicator_pos
       }else{
         ### intersection of intersection etc...
         list_ind_pos[[k]]<-intersect(list_ind_pos[[k-1]],
-                                     indicatrice_pos)
+                                     indicator_pos)
       }
       
       Beg<-END
@@ -1714,12 +1714,6 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
       list_obs_exts[[name_variable_for_conv]]<-obs_ext
     }
     
-  }
-  if(M_Theta=="GaussMixture"){
-    Object_modelisation<-Model_coords
-  }
-  else{
-    Object_modelisation<-Model_coords
   }
   return(list("Param_found"=Theta_opt,"simul"=list_simul,
               "obs_exts"=list_obs_exts,"Indices_exts"=Indices_exts,

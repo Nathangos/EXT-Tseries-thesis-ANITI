@@ -74,13 +74,14 @@ colnames(df_poly)<-c("Row","Col")
 root_import<-"data_detrend_Winter/"
 NEW_labels<-c("-3","-1.5","0","1.5","3")
 y_breaks <-c(1,10,19,28,37)
-vectName<-c("Hs","Surge","U")
+#vectName<-c("Hs","Surge","U")
+vectName<-c("hs_Op","s_Op","u_Op")
 list_FGD_detrend<-list()
 
 for(INDEX in c(1:length(vectName))){
     new_name<-vectName[INDEX]
     lien_donnees<-paste0(root_import,new_name,"_detrend.csv")
-    Donnes<-read.csv(file=lien_donnees)[,2:38]
+    Donnes<-read.csv(file=lien_donnees)
     list_FGD_detrend[[new_name]]<-Donnes
     Title_graph_obj<-paste0(new_name," time series")
     Filename_DepMat_whole<-paste0("Graphics_MV/Asymp_",
@@ -181,14 +182,14 @@ function_AR_MV<-function(hearts,list_variable,repertory){
       ### Look at the variable.
       ### If U replace, replace by the real time values.
       D<-ncol(Donnes)
-      Donnes<-Donnes[,c(2:D)]
+      #Donnes<-Donnes[,c(2:D)]
       Times<-as.character(Times_)
     }else{
       lien_donnees<-paste0(repertory,name_variable,
                            "_detrend.csv")
       Donnes<-read.csv(file=lien_donnees)
-      Donnes<-Donnes[,2:38]
-      Times<-as.character(c(1:37))
+      #Donnes<-Donnes[,2:38]
+      Times<-as.character(c(1:ncol(Donnes)))
     }
     colnames(Donnes)<-Times
     rownames(Donnes)<-c(1:nrow(Donnes))
@@ -270,6 +271,8 @@ function_AR_MV<-function(hearts,list_variable,repertory){
       "_residuals_",d,".csv"
     ),x=Data_toexport_Z,row.names = FALSE)
   }
+  return(list("Resid"=l_Transf,
+              "RAW"=l_Orig))
 }
 ```
 
@@ -277,7 +280,9 @@ function_AR_MV<-function(hearts,list_variable,repertory){
 
 
 ```{r}
-lNAME<-c("Hs","Surge","U")
+#lNAME<-c("Hs","Surge","U")
+lNAME<-c("hs_Op","u_Op",
+                   "s_Op")
 vecteur<-list()
 S<-37
 C_TH<--0.5
@@ -289,6 +294,20 @@ R<-function_AR_MV(hearts = hearts,
                   list_variable = lNAME,
                   repertory=RPTY)
 ```
+```{r}
+Time1<-1;Time2<-2
+i<-1;j<-2
+Raw_times<-cbind(R$RAW[[i]][,Time2],R$RAW[[j]][,Time2])
+Resid_times<-cbind(R$Resid[[i]][,Time2],R$Resid[[j]][,Time2])
+forecast::Acf(Raw_times);pacf(Raw_times[,1])
+
+```
+```{r}
+forecast::Acf(Resid_times)
+acf(Resid_times[,1]);pacf(Resid_times[,1])
+```
+
+
 ```{r}
 ### End of the code --------------------
 parallel::stopCluster(hearts)
