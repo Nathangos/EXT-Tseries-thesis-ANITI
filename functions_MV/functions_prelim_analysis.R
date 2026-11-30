@@ -344,7 +344,8 @@ Complete_chi_measure_analysis<-function(Matrix_df_unif,Order_quantile,
                 "chi_bar"="bar(chi)")
   d<-ncol(Matrix_df_unif)
   All_chi$round_Value<-round(All_chi$Value,2)
-  GG_complete_chi<-ggplot2::ggplot(All_chi, aes(x = Col, y = Row, fill = Value)) +
+  GG_complete_chi<-ggplot2::ggplot(All_chi, aes(x = Col, 
+        y = Row, fill = Value)) +
     facet_wrap(~category,
                labeller=as_labeller(cat_labels,label_parsed))+
     geom_tile()

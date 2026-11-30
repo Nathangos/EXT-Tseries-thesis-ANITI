@@ -1,5 +1,5 @@
 ### Approach the angle with several PCA basis.
-Approach_Angle_Mult_PCA<-function(Indices_exts,root_export,
+Approach_Angle_Mult_PCA<-function(Indexes_exts,root_export,
                                   LIST_all,l_variables,
                                   list_nb_scores,f_transf){
   LIST_shapes<-list()
@@ -8,12 +8,12 @@ Approach_Angle_Mult_PCA<-function(Indices_exts,root_export,
   LIST_Sig<-list()
   LIST_PCA_functs<-list()
   NbScores_Omega<-0
-  MATRICE_SCORES<-matrix(NA,nrow = length(Indices_exts),
+  MATRICE_SCORES<-matrix(NA,nrow = length(Indexes_exts),
                          ncol=10)
   LIST_Frechet_OBS<-list()
   for(Z in c(1:length(l_variables))){
     name_v<-l_variables[Z]
-    DF_name<-LIST_all[[name_v]]$transf[Indices_exts,]
+    DF_name<-LIST_all[[name_v]]$transf[Indexes_exts,]
     LIST_Frechet_OBS[[name_v]]<-DF_name
     colnames(DF_name)<-c(1:ncol(DF_name))
     Excedents_l<-apply(X = DF_name,MARGIN = 1,
@@ -71,7 +71,7 @@ Approach_Angle_Mult_PCA<-function(Indices_exts,root_export,
 #' @param NbScores_Omega int. Number of PCA
 #' eigenvectors used.
 #' @param l_variables vector[string]. Variable names.
-#' @param Indices_exts vector[int]. Indices of
+#' @param Indexes_exts vector[int]. Indices of
 #' extreme observations.
 #' @param d int. Number of variables. 
 #' @param f_transf Optional function to convert 
@@ -84,7 +84,7 @@ Approach_Angle_Mult_PCA<-function(Indices_exts,root_export,
 #' @examples
 Approach_Angle_One_PCA<-function(LIST_all,Name_for_export,
                                  NbScores_Omega,l_variables,
-                                 Indices_exts,d,f_transf){
+                                 Indexes_exts,d){
   
   Length_T<-list()
   Omega<-list()
@@ -99,19 +99,18 @@ Approach_Angle_One_PCA<-function(LIST_all,Name_for_export,
   for(Z in c(1:d)){
     name_v<-l_variables[Z]
     DF_base<-LIST_all[[name_v]]$transf
-    DF_name<-DF_base[Indices_exts,]
+    DF_name<-DF_base[Indexes_exts,]
     LIST_Frechet_OBS[[name_v]]<-DF_name
     colnames(DF_name)<-c(1:ncol(DF_name))
     Excedents_l<-apply(X = DF_name,MARGIN = 1,
                        FUN = calcul_norm_L2)
     FORME_v<-t(t(DF_name)%*%diag(Excedents_l^(-1)))
     Length_T[[name_v]]<-ncol(FORME_v)
-    Omega[[Z]]<-f_transf(FORME_v)
+    Omega[[Z]]<-FORME_v
   }
   ### Retrieve matrix form
   Omega<-do.call(cbind.data.frame,
                  Omega)
-  print(ncol(Omega))
   mu_Omega<-colMeans(Omega)
   sigma_Omega<-apply(Omega, 2,FUN = sd)
   Name_for_export_Omega<-paste0(Name_for_export,"_shape_Theta.png")
@@ -198,9 +197,6 @@ Simul_from_MixtureGauss<-function(n,Object_dens_clust,NB_dim_PCA){
 #' such as the basis functions. 
 #' @param Simul_coords Matrix[float]. Simulated coordinates of dimension (n.sim, p) 
 #' @param NbScores_Omega int. Dimension of the PC plan. 
-#' @param f_transf_inv Optional argument. To use if
-#' a transformation was applied on the time series before
-#' using the PCA.  
 #'
 #' @return Matrix[float] of dimensions (n.sim, T)
 #' @export
@@ -208,15 +204,14 @@ Simul_from_MixtureGauss<-function(n,Object_dens_clust,NB_dim_PCA){
 #' @examples
 Simul_Omega_One_PCA_base<-function(list_Mod_One_PCA,
                                    Simul_coords,
-                                   NbScores_Omega,
-                                   f_transf_inv){
+                                   NbScores_Omega){
   
   Shape_Omega_simul<-function_reconstitution_trajectory_std(Vector_coords = Simul_coords,
           Base_functions_p = list_Mod_One_PCA$Eigen_functions,
           NB_dim =NbScores_Omega,
           mu_t =list_Mod_One_PCA$Mu,
           sd_t =list_Mod_One_PCA$Sig)
-  return(f_transf_inv(Shape_Omega_simul))
+  return(Shape_Omega_simul)
 }
 ######### Simulation with several PCA basis.
 Simul_Omega_Mult_PCA_base<-function(list_Mod_Mult_PCA,M,d,list_nb_scores,
@@ -484,7 +479,7 @@ Result_1sample_ext<-function(list_sig_L2,l_name,k,
 #'
 #' @examples
 Launch_extreme_cov_per_K<-function(list_MV_Orig,l_name,k,
-                                   vect_lg,center){
+                                   vect_lg,center,CPU_hearts){
   
   Order_lg<-order(vect_lg,
                   decreasing = TRUE)
@@ -502,8 +497,9 @@ Launch_extreme_cov_per_K<-function(list_MV_Orig,l_name,k,
   Dims<-dim(Sub_Mat)
   d<-length(l_name)
   L<-Dims[2]
-  All_results<-lapply(c(1:k),
-                      FUN = Extreme_cov_per_K,
+  All_results<-parallel::parLapply(
+         cl=CPU_hearts,X = c(1:k),
+                      fun = Extreme_cov_per_K,
                       list_MV_simul = Df,
                       l_name = l_name,d = d,
                       Thresh_lg=Threshold_lg,
@@ -564,11 +560,12 @@ Launch_extreme_cov_per_K<-function(list_MV_Orig,l_name,k,
 #' @examples
 Extreme_cov_evol<-function(list_MV_Orig,l_name,vector_k,
                             Ref_RiskF,CPU_hearts,center=FALSE){
-  All_results<-lapply(vector_k,Launch_extreme_cov_per_K,
-                      l_name=l_name,
-                      list_MV_Orig=list_MV_Orig,
-                      vect_lg=Ref_RiskF,
-                      center=center)
+  All_results<-lapply(X = vector_k,FUN = Launch_extreme_cov_per_K,
+    l_name=l_name,
+    list_MV_Orig=list_MV_Orig,
+    vect_lg=Ref_RiskF,
+    center=center,
+    CPU_hearts=CPU_hearts)
   return(do.call(what = rbind.data.frame,
                  All_results))
 }
@@ -614,7 +611,8 @@ Extreme_cov_confevol<-function(list_MV_Orig,l_name,vector_k,
     list_Sig_RHO[[Z]]<-Conv_rho_sig_PairZ
   }
 
-  All_results<-lapply(X = vector_k,Launch_extreme_confcov_per_K,
+  All_results<-parLapply(cl = CPU_hearts,
+                        X = vector_k,fun = Launch_extreme_confcov_per_K,
                         l_name=l_name,vect_lg=Ref_RiskF,
                         Nboot=Nboot,
                         alpha_param=alpha_param,

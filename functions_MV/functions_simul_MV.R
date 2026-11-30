@@ -797,28 +797,25 @@ MarTransfo_TS_EXTGP_MV<-function(CPU_hearts,lien_racine,
 #' @export
 #'
 #' @examples
-Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
-                             NbScores_Omega,M,rotations_available,
+Estim_DistribMV_residuals<-function(result_transformation,l_variables,Q_thresh,
+                             NbScores_Omega,M,
                              Params_risk_Function,root_for_export,
-                             list_nb_scores,One_PCA_base,f_transf,
-                             f_transf_inv,opt_Frech,
-                             cols_ggplot,Common_theme){
+                 list_nb_scores,cols_ggplot,Common_theme,
+                 Shape_evd){
   
   
   Shape_evd<-Params_risk_Function[["Shape_parameter"]]
   # CF Kokozka ---------------------------------------------------------------
   L<-300
   vect_k<-c(20:L)
-  Array_simul<-array(data = NA,dim = c(length(l_variables),
-                M,37))
   
   list_obs_exts<-list()
   Times_per_FCG<-list()
   list_all<-result_transformation$resume
   for(name_FCG in names(list_all)){
     RAW<-colnames(list_all[[name_FCG]]$transf)
-    Times_per_FCG[[name_FCG]]<-substr(RAW,start = 2,
-                           stop = 3)  
+    #substr(RAW,start = 2,stop = 3)
+    Times_per_FCG[[name_FCG]]<-RAW  
   }
   Vect_l_function<-result_transformation$df
   
@@ -837,8 +834,12 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
         FUN = List_Params_RF[["function"]])
   Threshold<-quantile(RiskF_data,
                          Q_thresh)
-  Indices_exts<-which(RiskF_data>Threshold)
-  
+  Indexes_exts<-which(RiskF_data>Threshold)
+  ### Take only extreme observations
+  list_obs_exts<-list()
+  for(Z in c(1:d)){
+    list_obs_exts[[Z]]<-result_transformation$orig[[Z]][Indexes_exts,]
+  }
   N<-nrow(Vect_l_function)
   L_Transf_vect_l<-list()
   L_Convert<-list()
@@ -921,7 +922,7 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
   Seuil_Margins_Pareto<-quantile(l_Pareto,
                                  Q_thresh)
   IndExceedances_Pareto<-which(l_Pareto>Seuil_Margins_Pareto)
-  Exceedances_Pareto<-l_Pareto[Indices_exts]
+  Exceedances_Pareto<-l_Pareto[Indexes_exts]
 
   Theta_obtained<-atan(Vect_Pareto_margins[,2]/Vect_Pareto_margins[,1])
   png(filename= paste0(root_for_export,
@@ -937,8 +938,8 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
   abline(v=pi/2,col="red")
   dev.off()
   ### Distribution of angular comp for exceedances
-  Exced_PTO_marg<-Vect_Pareto_margins[Indices_exts,]
-  l_exts<-l_Pareto[Indices_exts]
+  Exced_PTO_marg<-Vect_Pareto_margins[Indexes_exts,]
+  l_exts<-l_Pareto[Indexes_exts]
   Angle_exceeds<-t(t(Exced_PTO_marg)%*%diag(l_exts^(-1)))
 
   df_angle_exceeds<-as.data.frame(Angle_exceeds)
@@ -961,69 +962,7 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
   }
   ## (1) Approximate the distribution of radial tail components --------
   ####################
-  if(Approach=="AD"){
-    if(Params_risk_Function[["parametric"]]==TRUE){
-      Theta_opt<-Estim_param_RF_homogeneous(Params_risk_Function= Params_risk_Function,
-                Q_thresh =1-Q_thresh,
-                Vect_l_function = Vect_l_transf,
-                d = ncol(Vect_l_transf))
-      if(Params_risk_Function[["name_RF"]]=="max"){
-        Result_AIC<-as.numeric(as.data.frame(Theta_opt$result_AIC))
-        Names_model<-names(Theta_opt$result_AIC)
-        Result_AIC<-cbind.data.frame(Names_model,
-                                     Result_AIC)
-        colnames(Result_AIC)<-c("model","AIC_found")
-        Result_AIC$index<-c(1:nrow(Result_AIC))
-        GG1<-ggplot2::ggplot(data=Result_AIC,aes(x=index,y=AIC_found,col=model))+
-          geom_point()+
-          labs(col="MEV model")
-        ggsave(filename= paste0(root_for_export,
-                                dir_AIC,"_",
-                                Approach,".png"),
-               plot=GG1,width=8,height=6)
-        dev.off()
-        Theta_opt<-Theta_opt$alpha
-      }
-    }
-  }
   
-  if(Approach=="Gauss"){
-    Vect_l_norm<-apply(X = Vect_lunif,
-                       FUN = function(x){return(qnorm(x))},
-                       MARGIN = 2)
-    g_Gauss<-apply(Vect_l_norm,MARGIN = 1,
-                   FUN = List_Params_RF[["function"]])
-    Mu_Gauss<-quantile(g_Gauss,Q_thresh)
-    
-    Mu_vector<-colMeans(Vect_l_norm)
-    Cov_mat<-cov(Vect_l_norm)
-    ### plot MV diag plot
-    MVN_diag_plot<-MVN::multivariate_diagnostic_plot(Vect_l_norm)
-    png(filename = paste0(root_for_export,"RisKfunctions/",
-                          l_name[1],"_",l_name[2],"_Maha_distances.png"))
-    print(MVN_diag_plot)
-    dev.off()
-    ### Summary of results
-    Asymp_test<-MVN::mvn(Vect_l_norm, mvn_test="mardia",
-                   bootstrap = FALSE)
-    print(Asymp_test$multivariate_normality)
-    print("### MVN test")
-    Mardia_test<-round(MVN::mardia(Vect_l_norm)$p.value,2)
-    print(Mardia_test)
-    Royston_test<-round(MVN::royston(Vect_l_norm)$p.value,2)
-    Energy_test<-round(MVN::energy(Vect_l_norm)$p.value,2)
-    HZ_test<-round(MVN::hz(Vect_l_norm)$p.value,2)
-    Name_models<-c("mardiaSkew","mardiaKurtosis","Royston",
-                   "Energy test","HZ")
-    Result_models<-c(Mardia_test, Royston_test,
-                     Energy_test,HZ_test )
-    Table_Gauss_hyp<-cbind.data.frame(Name_models,Result_models)
-    colnames(Table_Gauss_hyp)<-c("name_test",
-                                 "p_value")
-    write.csv(file=paste0(root_for_export,"RiskFunctions/",
-                          l_name[1],"_",l_name[2],"_MVN_test_results.csv"),
-              x = Table_Gauss_hyp)
-  }
   if(Approach=="HTawn"){
     IREF<-1
     Q_from_mixt<-apply(Vect_l_function,
@@ -1088,7 +1027,9 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
             dqu = DQU_modeling_Htawn)
     Theta_opt<-Model_Htawn_all
     list_GG_cases<-list()
+    list_obs_ext<-list()
     for(Z in c(1:d)){
+      
       Vars_present<-c(1:d)[-Z]
       Names_other<-sapply(l_variables[Vars_present],
                           FUN = Fct_correct_name,
@@ -1280,270 +1221,96 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
   ## (2) Approximate the distribution of angular tail components --------
   ####################
   
-  if(One_PCA_base){
-    print("One PCA basis")
-    LIST_Mod<-Approach_Angle_One_PCA(LIST_all = list_all,
-                                     Name_for_export =root_for_export,
-                                     NbScores_Omega = NbScores_Omega,
-                                     l_variables = l_variables,
-                                     Indices_exts = Indices_exts,
-                                     d = d,f_transf = f_transf)
-    Inertia_EXPLAINED<-LIST_Mod[["inertia_explained"]]
-    print(paste0("inertia explained ", Inertia_EXPLAINED))
-  }else{
-    print("Several PCA basis")
-    LIST_Mod<-Approach_Angle_Mult_PCA(Indices_exts = Indices_exts,
-                                      LIST_all = list_all,
-                                      root_export = root_for_export,
-                                      l_variables = l_variables,
-                                      list_nb_scores=list_nb_scores,
-                                      f_transf = f_transf)
-    NbScores_Omega<-LIST_Mod[["Nb_scores_omega"]]
-  }
+  LIST_Mod<-Approach_Angle_One_PCA(LIST_all = list_all,
+             Name_for_export =root_for_export,
+             NbScores_Omega = NbScores_Omega,
+             l_variables = l_variables,
+             Indexes_exts = Indexes_exts,
+             d = d)
+  Inertia_EXPLAINED<-LIST_Mod[["inertia_explained"]]
+  print(paste0("inertia explained ", Inertia_EXPLAINED))
+  
   list_Frechet_OBS<-LIST_Mod[["L_Frechet"]]
   Scores<-LIST_Mod[["Scores"]]
-  Length_T<-LIST_Mod[["Length_TS"]]
   EIGEN_functions<-LIST_Mod[["Eigen_functions"]]
   Unif_coord<-VineCopula::pobs(Scores)
   M_Theta<-Params_risk_Function[["Method_Angle"]]
-  if(M_Theta=="VineCop"){
-    Matrix_C<-function_Structure_Matrice(NB_dim = NbScores_Omega)
-    Model_coords<-VineCopula::RVineCopSelect(Unif_coord,
-                                              Matrix = Matrix_C)
-  }
-  if(M_Theta=="BetaCop"){
-    Model_coords<-copula::empCopula(X = Unif_coord,
-                      smoothing = "beta")
-  }
+
   if(M_Theta=="GaussMixture"){
     Model_coords<-mclust::densityMclust(Scores,
                                     plot=FALSE)
   }
-  Bool_filled<-FALSE
-  N_sim<-M
-  Coords_simul<-matrix(NA,nrow = M,ncol = NbScores_Omega)
+  LIST_model_rad<-list("modelHT"=Model_Htawn_all,
+                       "quantile.marg"=DQU_each_scenario,
+                       "W.mixt"=prop_cl)
+  LIST_model<-list("PCA"=LIST_Mod,
+        "angular"=Model_coords,"threshold"=Threshold,
+        "nb_scores"=NbScores_Omega,
+        "marg.transf"=NA,
+        "radial"=LIST_model_rad,
+         "shape_GPD"=Shape_evd,
+         "times_fcg"=Times_per_FCG,
+         "Length_TS"=LIST_Mod[["Length_TS"]],
+         "quantile.marg"=DQU_each_scenario,
+        "proportion_cl")
+  return(list("obs_ext"=list_obs_exts,
+              "indexes_ext"=Indexes_exts,
+              "Model"=LIST_model))
+}
+Sample_from_Estim<-function(N_sim,list.Model,
+                            vector.names,
+                            Marg.transf){
   ### (3) Simulation step, sample from the probabilistic model---------------------
   #################
-  
+  Bool_filled<-FALSE
+  LIST_Mod<-list.Model[["PCA"]]
+  Model_coords<-list.Model[["angular"]]
+  Threshold<-list.Model[["threshold"]]
+  Length_T<-list.Model[["Length_TS"]]
+  d<-length(Length_T)
+  Nber_maxTimes<-max(unlist(Length_T))
+  Model_Rad<-list.Model[["radial"]]
+  Times_per_FCG<-list.Model[["times_fcg"]]
+  D_Scores<-list.Model[["nb_scores"]]
+  Shape.marg<-list.Model[["shape_GPD"]]
+  Array_simul<-array(data = NA,
+        dim = c(d,N_sim,Nber_maxTimes))
   while(Bool_filled==FALSE){
     
-    if(M_Theta!="GaussMixture"){
-      if(M_Theta=="VineCop"){
-        # Simulations of coordinates  ------------------------------------------------------------
-        Simulations_coord<-VineCopula::RVineSim(N=N_sim,
-                                                RVM = Model_coords)
-      }
-      if(M_Theta=="BetaCop"){
-        Simulations_coord<-copula::rCopula(N_sim, 
-                                           copula=Model_coords)
-      }
-      
-      colnames(Simulations_coord)<-1:ncol(Simulations_coord)
-      Coords_ech_orig<-matrix(NA,nrow=N_sim,
-                              ncol=NbScores_Omega)
-      for(j in c(1:ncol(Simulations_coord))){
-        sortie<-quantile(Scores[,j],Simulations_coord[,j])
-        Coords_ech_orig[,j]<-as.numeric(sortie)
-      }
-    }
-    if(M_Theta=="GaussMixture"){
-      Coords_ech_orig<-Simul_from_MixtureGauss(n = N_sim,
+    Coords_ech_orig<-Simul_from_MixtureGauss(n = N_sim,
                     Object_dens_clust = Model_coords,
-                    NB_dim_PCA = ncol(Scores))
-    }
-    if(One_PCA_base){
-      Shape_Omega_simul<-Simul_Omega_One_PCA_base(list_Mod_One_PCA = LIST_Mod,
-                                                  Simul_coords =Coords_ech_orig 
-                                                  ,NbScores_Omega =NbScores_Omega,
-                                                  f_transf_inv = f_transf_inv)
-    }else{
-      Shape_Omega_simul<-Simul_Omega_Mult_PCA_base(list_Mod_Mult_PCA =LIST_Mod,
-                                                   M = N_sim,d = d,list_nb_scores = list_nb_scores,
-                                                   Simul_coords =Coords_ech_orig,
-                                                   f_transf_inv = f_transf_inv)
-    }
+                     NB_dim_PCA = D_Scores)
+    IREF<-1
+    Shape_Omega_simul<-Simul_Omega_One_PCA_base(
+                          list_Mod_One_PCA = LIST_Mod,
+                          Simul_coords =Coords_ech_orig 
+                          ,NbScores_Omega =D_Scores)
     
     ##### Compar simul of theta with the reality
-    scale_frechet_d<-Params_risk_Function[["scale_frechet_d"]]
-    if(Approach=="AD"){
-      if(Params_risk_Function[["parametric"]]==FALSE){
-        UNIF<-exp(-Vect_l_transf^(-1))
-        EXP<--log(1-UNIF)
-        Sim_l<-Simul_RF_max_NP(Params_risk_Function = Params_risk_Function,
-                               M=N_sim,QTH = Q_thresh,
-                               Vect_l_function = EXP)
-        Lg<-apply(X =EXP,MARGIN = 1,FUN = max)
-        Threshold_exp<-quantile(Lg,Q_thresh)
-        Sim_l_tf<-pexp(Sim_l+Threshold_exp)
-      }else{ 
-        Sim_l<-Simulation_gParetoP(Params_risk_Function=Params_risk_Function,
-                                   d=ncol(Vect_l_function),
-                                   M=N_sim,theta_opt=Theta_opt)
-        ### From Legrand
-        ### Warning) definition by continuity if null values are given
-        Sim_l<-Sim_l*Seuil_Margins_Pareto
-        Sim_l_tf<-apply(Sim_l,MARGIN=2,FUN = evd::pgpd,loc=0,
-              scale=1, shape=1)
-      }
-    }
-   
+    
     if(Approach=="HTawn"){
+      prop_cl<-Model_Rad$W.mixt
+      DQU_each_scenario<-Model_Rad$quantile.marg
+      Model_HT<-Model_Rad$modelHT
+      IREF<-1
       # Rejection sampling approach
-      Sim_l_tf<-Simul_from_Htawn(model_mex_all = Model_Htawn_all,
-               n_sim = N_sim,d = d,Name_vars = l_variables,
+      Sim_l<-Simul_from_Htawn(model_mex_all = Model_HT,
+               n_sim = N_sim,d = d,
+               Name_vars = vector.names,
                prop_class = prop_cl,ind_ref=IREF,
                thresh_censor = Threshold,
                Q_sim = DQU_each_scenario)
     }
-    Sim_l<-Sim_l_tf
-    ### Extreme individuals in the original scale Pareto(shape param)
-    Excedents_lprime_orig<-Vect_l_function[Indices_exts,]
-    ### Chimeas for sim L (vs) obs L
-    png(filename= paste0(root_for_export,"RisKfunctions/chi_meas_sim_obs",
-                         Params_risk_Function[["general_option"]],".png"),
-        width=750,250)
-    par(mfrow=c(1,2))
-    POT::chimeas(Excedents_lprime_orig[,c(1:2)],which=1)
-    POT::chimeas(Sim_l[,c(1:2)],which=2)
-    par(mfrow=c(1,1))
-    dev.off()
-    ####
     Sim_l<-as.data.frame(Sim_l)
-    colnames(Sim_l)<-l_variables
-    if(length(l_variables)>2){
-      list_R_GM<-list()
-      Avail_combinations<-t(utils::combn(x = length(l_variables)
-                                         ,m = 2))
-      for(j in c(1:nrow(Avail_combinations))){
-        PAIR<-Avail_combinations[j,]
-        NAMES_avail<-l_variables[PAIR]
-        Exces_sub<-Excedents_lprime_orig[,PAIR]
-        sim_lsub<-Sim_l[,PAIR]
-        Df_combs_sim_exts<-rbind.data.frame(Exces_sub,
-                                            sim_lsub)
-        
-        colnames(Df_combs_sim_exts)<-c("V1","V2")
-        Df_combs_sim_exts$Legend<-c(rep("data",
-                                        nrow(Exces_sub)),
-                                    rep("simulations",
-                                        nrow(sim_lsub)))
-        Z_gg<-PAIR[1]
-        Z_gg2<-PAIR[2]
-        XLAB<-expression(R[M~","~Z_gg]^g)
-        XLAB<-as.expression(do.call('substitute', list( XLAB[[1]], 
-                                                        list(Z_gg=Z_gg))))
-        YLAB<-expression(R[M~","~Z_gg2]^g)
-        YLAB<-as.expression(do.call('substitute', 
-                                    list( YLAB[[1]], list(Z_gg2=Z_gg2))))
-        GG_RG_sim_vs_obs<-ggplot2::ggplot(data=Df_combs_sim_exts,
-                                 aes(x=V1,y=V2))+
-          geom_point(aes(shape=Legend,col=Legend,
-                         size=Legend))+
-          geom_xsidedensity(data=Df_combs_sim_exts,aes(fill=Legend), 
-                            alpha = 0.5)+
-          geom_ysidedensity(data=Df_combs_sim_exts,aes(fill=Legend), 
-                            alpha = 0.5)+
-          scale_y_continuous(transform = "log10")+
-          scale_x_continuous(transform = "log10")+
-          xlab(XLAB)+
-          ylab(YLAB)+
-          scale_shape_manual(values = c("simulations"=17,
-                                        "data"=19))+
-          scale_size_manual(values=c("simulations"=0.75,
-                                     "data"=1.5))+
-          scale_color_manual(values=cols_ggplot)+
-          scale_fill_manual(values=cols_ggplot)+
-          guides(fill="none")
-        if(j==1){
-          GG_root<-GG_RG_sim_vs_obs+
-            Common_theme+theme(
-                legend.direction = "horizontal")
-          Combn_RGM<-GG_RG_sim_vs_obs+
-            Common_theme+theme(
-                  legend.direction = "horizontal",
-                  legend.position = "none")
-          LGD_RGM<-get_legend(GG_root)
-        }else{
-          Rest<-j-1
-          Transit<-GG_RG_sim_vs_obs+
-            Common_theme+
-            theme(
-                  legend.position = "none",
-                  legend.direction = "horizontal")
-          Combn_RGM<-plot_grid(Combn_RGM,
-                Transit,rel_widths = c(Rest,1))
-        }
-        
-          
-      }
-    }else{
-      Df_combs_sim_exts<-rbind.data.frame(Excedents_lprime_orig,
-                                          Sim_l)
-      colnames(Df_combs_sim_exts)<-c("V1","V2")
-      Df_combs_sim_exts$Legend<-c(rep("data",
-                                      nrow(Excedents_lprime_orig)),
-                                  rep("simulations",
-                                      nrow(Sim_l)))
-      Z_gg<-1
-      Z_gg2<-2
-      XLAB<-expression(R[M~","~Z_gg]^g)
-      XLAB<-as.expression(do.call('substitute', list( XLAB[[1]], 
-                                                      list(Z_gg=Z_gg))))
-      YLAB<-expression(R[M~","~Z_gg2]^g)
-      YLAB<-as.expression(do.call('substitute', 
-                                  list( YLAB[[1]], list(Z_gg2=Z_gg2))))
-      GG_RG_sim_vs_obs<-ggplot2::ggplot(data=Df_combs_sim_exts,
-                               aes(x=V1,y=V2))+
-        geom_point(aes(shape=Legend,col=Legend,
-                       size=Legend))+
-        geom_xsidedensity(data=Df_combs_sim_exts,aes(fill=Legend), 
-                          alpha = 0.5)+
-        geom_ysidedensity(data=Df_combs_sim_exts,aes(fill=Legend), 
-                          alpha = 0.5)+
-        scale_y_continuous(transform = "log10")+
-        scale_x_continuous(transform = "log10")+
-        xlab(XLAB)+
-        ylab(YLAB)+
-        scale_shape_manual(values = c("simulations"=17,
-                                      "data"=19))+
-        scale_size_manual(values=c("simulations"=0.75,
-                                   "data"=1.5))+
-        scale_color_manual(values=cols_ggplot)+
-        scale_fill_manual(values=cols_ggplot)+
-        guides(fill="none")+
-        Common_theme
-      Whole_SIM_L<-Df_combs_sim_exts
-      ggsave(filename= paste0(root_for_export,"RisKfunctions/Rg_sim_vs_obs_",
-                              Params_risk_Function[["general_option"]],
-                              "_d=",length(l_name),".png"),
-             plot=Whole_SIM_L,
-             width=8,height=6)
-    }
-    ### Export simulated radial vectors -------------
-    ###############
-    LG<-plot_grid(LGD_RGM)
-    Combn_leg<-plot_grid(Combn_RGM,
-                         LG,nrow=2,
-                         ncol=1,rel_heights =c(10,1))
     
-    Combn_leg<-ggdraw()+
-      draw_plot(Combn_leg)+
-      theme(plot.background = element_rect(fill = "white", 
-                                           color = NA))
-    File_rmg<-paste0(root_for_export,"RisKfunctions/Rg_sim_vs_obs_",
-                     Params_risk_Function[["general_option"]],
-                     "_d=",length(l_name),".png")
-    ggsave(plot = Combn_leg,filename = File_rmg,
-      height=6,width=10)
-
     list_shapes<-list()
     list_candidats<-list()
     DF_simul_lprime<-c()
-    NB_Forcg_cond<-length(l_variables)
+    NB_Forcg_cond<-length(vector.names)
     Beg<-0
     list_ind_pos<-list()
     for(k in c(1:NB_Forcg_cond)){
-      name_s<-l_variables[k]
+      name_s<-vector.names[k]
       L_prime_simul<-Sim_l[,k]
       #Deconcatenate the Omega----------------
       #####
@@ -1557,16 +1324,16 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
       Z_varj<-t(t(Shape_forcing_std)%*%(diag(L_prime_simul)))
       list_candidats[[name_s]]<-Z_varj
       DF_simul_lprime<-c(DF_simul_lprime,
-            apply(X = Z_varj,MARGIN = 1,
-                    FUN = calcul_norm_L2))
-
+                         apply(X = Z_varj,MARGIN = 1,
+                               FUN = calcul_norm_L2))
+      
       indicator_pos<-which(apply(X=Z_varj,
-                               FUN=fonction_trajectoire_positive,
-                               MARGIN = 1)==TRUE)
+                                 FUN=fonction_trajectoire_positive,
+                                 MARGIN = 1)==TRUE)
       Zsub<-Z_varj[indicator_pos,]
       Unif<-apply(Z_varj[indicator_pos,],
                   MARGIN=2,FUN = evd::pgpd,loc=0,
-                      scale=Shape_evd, shape=Shape_evd)
+                  scale=Shape.marg, shape=Shape.marg)
       PTO<-(1-Unif)^(-1)
       seuil_marg<-1+10^(-5)
       
@@ -1574,8 +1341,8 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
       #### the threshold of the GPD threshold
       
       indicator_pos2<-which(apply(X=(PTO-seuil_marg),
-                FUN=fonction_trajectoire_positive,
-                MARGIN = 1)==TRUE)
+                                  FUN=fonction_trajectoire_positive,
+                                  MARGIN = 1)==TRUE)
       indicator_pos<-indicator_pos[indicator_pos2]
       if(k==1){
         ### initialisation
@@ -1596,15 +1363,15 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
     Gap<-M-(Nb_filled+Nb_final_chosen)
     End_filled<-min(Nb_filled+Nb_final_chosen,M)
     Lag<-End_filled-Beg_filled+1
-    for(k in c(1:length(l_variables))){
-      name_variable<-l_variables[k]
+    for(k in c(1:length(vector.names))){
+      name_variable<-vector.names[k]
       Z_vark<-list_candidats[[name_variable]][Inds_final_chosen,]
       Sub_coords<-Coords_ech_orig[Inds_final_chosen,]
       Sub_coords<-Sub_coords[c(1:Lag),]
-
+      
       UNIF_k<-apply(Z_vark,MARGIN=2,
-                  FUN = evd::pgpd,loc=0,
-                  scale=Shape_evd, shape=Shape_evd)
+                    FUN = evd::pgpd,loc=0,
+                    scale=Shape.marg, shape=Shape.marg)
       UNIF_k<-UNIF_k[c(1:Lag),]
       ### Unif scale
       D_full<-dim(Array_simul)[3]
@@ -1613,10 +1380,9 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
       Nfound<-length(Filled_indexes)
       ### Fill with 0 if nb_col<full case
       Array_simul[k,Filled_indexes,c(1:D_full)]<-matrix(0,
-                              nrow = length(Nfound),
-                              ncol=D_full)
+                                                        nrow = length(Nfound),
+                                                        ncol=D_full)
       Array_simul[k,Filled_indexes,c(1:D)]<-UNIF_k
-      Coords_simul[Filled_indexes,]<-Sub_coords
     }
     ### See if the object is completed. 
     new_ref<-Array_simul[1,,1]
@@ -1626,109 +1392,51 @@ Simul_MV_residuals<-function(result_transformation,l_variables,Q_thresh,
       Bool_filled<-TRUE
     }
   }
-
+  
   # Conversion of the simulated multivariate TS --------------------------------------------------------------
   # ------------------------------------------------------------------------
-  list_Frechet_SIMUL<-list()
   list_simul<-list()
   list_obs_exts<-list()
-  print(Length_T)
   
   # Since two methods are possible to reconvert the MV TS, 
   # we look at the one used in the code
   
-  if(result_transformation[["type_transfo"]]=="_Mixt_transf_"){
-    for(k in c(1:length(l_variables))){
-      name_variable_for_conv<-l_variables[k]
-      D<-Length_T[[name_variable_for_conv]]
-      Simul_whole_kunif<-Array_simul[k,,c(1:D)]
-      
-      ### Unif-->Pareto to compare in the scale of obs.
-      # If GPD(1,0,1) in conversion
-      Conv_for_analyse<-apply(Simul_whole_kunif,MARGIN=2,
-            FUN = evd::qgpd,loc=0,
-            scale=Shape_evd, 
-            shape=Shape_evd)
-      Times_used<-Times_per_FCG[[name_variable_for_conv]]
-      DF<-as.data.frame(Conv_for_analyse)
-      colnames(DF)<-Times_used
-      list_Frechet_SIMUL[[name_variable_for_conv]]<-DF
-      INDICES_ACP<-1:nrow(Z_varj)
-      # Reconversion in the correct scale--------------------------------------
-      Theta_EXTGPD_k<-list_all[[name_variable_for_conv]]$params_transfo
-      K<-Theta_EXTGPD_k$K
-      LEVT<-Theta_EXTGPD_k$LEVT
-
-      DFF<-as.data.frame(Simul_whole_kunif)
-      colnames(DFF)<-Times_used
-      Variables_reconversion_ACP<-lapply(Times_used,
-                    function_reconversion_Pareto_fromDframes,
-                     Df_K=K,variable_uplift=DFF,
-                     Df_evt=LEVT)
-      Variables_reconversion_ACP<-do.call(cbind.data.frame,
-                     Variables_reconversion_ACP)
-      colnames(Variables_reconversion_ACP)<-Times_used
-      list_simul[[name_variable_for_conv]]<-Variables_reconversion_ACP
-      
-      # Extreme observations -----------------------------------------------------
-      obs_ext<-result_transformation$orig[[name_variable_for_conv]][Indices_exts,]
-      colnames(obs_ext)<-Times_used
-      list_obs_exts[[name_variable_for_conv]]<-obs_ext
-    }
-  }else{
-    for(k in c(1:length(l_variables))){
-      name_variable_for_conv<-l_variables[k]
-      D<-Length_T[[name_variable_for_conv]]
-      
-      Simul_whole_kunif<-Array_simul[k,,c(1:D)]
-      #Conv_for_analyse<-(-1)*(log(Simul_whole_kunif))^(-1)
-      ### Unif-->Pareto to compare in the scale of obs.
-      Conv_for_analyse<-apply(Simul_whole_kunif,MARGIN=2,
-                              FUN = evd::qgpd,loc=0,
-                              scale=Shape_evd, 
-                              shape=Shape_evd)
-      Times_used<-Times_per_FCG[[name_variable_for_conv]]
-      INDICES_ACP<-1:nrow(Simul_whole_kunif)
-      ### Unif-->Frechet to compare in Frechet scale of obs.
-      DF<-as.data.frame(Conv_for_analyse)
-      colnames(DF)<-Times_used
-      list_Frechet_SIMUL[[name_variable_for_conv]]<-DF
-      NO_ACP<-lapply(INDICES_ACP,FUN = fnct_select_colonne,
-                     df=Simul_whole_kunif)
-      
-      # Reconversion in the correct scale--------------------------------------
-      ### Change the colnames using correct times
-      Theta_EXTGPD_k<-list_all[[name_variable_for_conv]]$params_transfo
-      Variables_reconversion_ACP<-lapply(NO_ACP,
-                    function_reconversion_Unif_EXTGPD,
-                    Theta_k=Theta_EXTGPD_k)
-      
-      Variables_reconversion_ACP<-do.call(rbind,
-                      Variables_reconversion_ACP)
-      colnames(Variables_reconversion_ACP)<-Times_used
-      list_simul[[name_variable_for_conv]]<-Variables_reconversion_ACP
-      
-      # Extreme observations -----------------------------------------------------
-      obs_ext<-result_transformation$orig[[name_variable_for_conv]][Indices_exts,]
-      colnames(obs_ext)<-Times_used
-      list_obs_exts[[name_variable_for_conv]]<-obs_ext
-    }
+  for(k in c(1:length(vector.names))){
+    name_variable_for_conv<-vector.names[k]
+    D<-Length_T[[name_variable_for_conv]]
+    Simul_whole_kunif<-Array_simul[k,,c(1:D)]
     
-  }
-  return(list("Param_found"=Theta_opt,"simul"=list_simul,
-              "obs_exts"=list_obs_exts,"Indices_exts"=Indices_exts,
-              "coords_simul"=Coords_simul, "coords_data"=Scores,
-              "Frechet_normal"=list("obs"=list_Frechet_OBS,
-                                    "simul"=list_Frechet_SIMUL),
-              "EIGEN_functions"= EIGEN_functions,
-              "threshold"=Threshold,
-              "Vect_RiskF_transf"=Vect_l_transf,
-              "model_EGPD"=L_Transf_vect_l,
-              "mqu"=MQU,"vect_transf_EGPD"=Vect_Pareto_margins,
-              "Model_Coords"=Model_coords,
-              "CHULL_HTAWN"=CHULL))
-}
+    ### Unif-->Pareto to compare in the scale of obs.
+    # If GPD(1,0,1) in conversion
+    Conv_for_analyse<-apply(Simul_whole_kunif,MARGIN=2,
+                            FUN = evd::qgpd,loc=0,
+                            scale=Shape.marg, 
+                            shape=Shape.marg)
+    Times_used<-Times_per_FCG[[name_variable_for_conv]]
+    DF<-as.data.frame(Conv_for_analyse)
+    colnames(DF)<-Times_used
 
+    INDICES_ACP<-1:nrow(Z_varj)
+    # Reconversion in the correct scale--------------------------------------
+    Theta_marg.transf<-Marg.transf[[name_variable_for_conv]]
+    K<-Theta_marg.transf$K
+    LEVT<-Theta_marg.transf$LEVT
+    
+    DFF<-as.data.frame(Simul_whole_kunif)
+    colnames(DFF)<-Times_used
+    Variables_reconversion_ACP<-lapply(Times_used,
+                                       function_reconversion_Pareto_fromDframes,
+                                       Df_K=K,variable_uplift=DFF,
+                                       Df_evt=LEVT)
+    Variables_reconversion_ACP<-do.call(cbind.data.frame,
+                                        Variables_reconversion_ACP)
+    colnames(Variables_reconversion_ACP)<-Times_used
+    list_simul[[name_variable_for_conv]]<-Variables_reconversion_ACP
+
+  }
+  
+  return(list_simul)
+}
 #' function_reconversion_Unif_EXTGPD
 #'
 #' @param Simul_Unif vector. Simulated vector with uniform margins.
